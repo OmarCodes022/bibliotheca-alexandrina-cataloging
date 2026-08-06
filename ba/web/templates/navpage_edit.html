@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% set heading = "New nav page" if is_new else "Edit " ~ page.title %}
+{% block title %}{{ heading }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('navpages.index') }}">Nav pages</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-here">{{ heading }}</span>
+</nav>
+
+<div class="page-head">
+  <h1>{{ heading }}</h1>
+</div>
+
+{% if error %}<p class="flash flash-error">{{ error }}</p>{% endif %}
+
+<div class="editor-grid">
+  <form class="stack" method="post" id="page-form"
+        action="{{ url_for('navpages.new') if is_new else url_for('navpages.edit', slug=page.slug) }}">
+    <label class="field">
+      <span class="label">Title</span>
+      <input type="text" name="title" value="{{ form.title }}" required autofocus>
+    </label>
+
+    <label class="field">
+      <span class="label">Slug</span>
+      {% if is_new %}
+        <input type="text" name="slug" value="{{ form.slug }}" required
+               placeholder="acquisitions-2024" autocomplete="off">
+      {% else %}
+        <input type="text" value="{{ form.slug }}" readonly aria-readonly="true">
+      {% endif %}
+      <span class="muted">
+        {{ "Lowercase letters, digits and single hyphens."
+           if is_new else "The slug is fixed once the page exists." }}
+      </span>
+    </label>
+
+    <label class="field">
+      <span class="label">Body (markdown)</span>
+      <textarea name="body" id="body" rows="18"
+                placeholder="# Heading&#10;&#10;See [[17]] for the register.">{{ form.body }}</textarea>
+    </label>
+
+    <label class="field">
+      <span class="label">Publish into</span>
+      <select name="publish_to">
+        <option value="">Portal only</option>
+        {% for folder in folders %}
+          <option value="{{ folder.id }}" {{- " selected" if form.publish_to == folder.id }}>{{ folder.label }}</option>
+        {% endfor %}
+      </select>
+      <span class="muted">
+        The chosen folder receives the rendered <code>index.html</code> at publish.
+      </span>
+    </label>
+
+    <div class="toolbar">
+      <button class="act act-primary" type="submit">Save</button>
+      <a class="act" href="{{ url_for('navpages.index') }}">Cancel</a>
+      <button class="act" type="button" id="preview-btn"
+              data-url="{{ url_for('navpages.preview', slug=form.slug or 'new') }}">Preview</button>
+    </div>
+  </form>
+
+  <aside class="side">
+    <h2 class="side-title">Insert an item</h2>
+    <label class="field">
+      <span class="label">Search</span>
+      <input type="search" id="pick-q" autocomplete="off" placeholder="Name or path"
+             data-url="{{ url_for('navpages.pick') }}">
+    </label>
+    <p class="muted">
+      Every result shows its token. Searching needs JavaScript: with it off, read
+      the id from the browse view and type the token yourself, as
+      <code>[[17]]</code>, or <code>[[17|Any label]]</code> to choose the text.
+    </p>
+    <ul class="pick-out" id="pick-out"></ul>
+
+    <h2 class="side-title">Preview</h2>
+    <div class="pagebody" id="preview-out"><p class="muted">Nothing previewed yet.</p></div>
+  </aside>
+</div>
+
+<style>
+  .editor-grid { display: grid; grid-template-columns: 1fr 19rem; gap: var(--gap); align-items: start; }
+  .editor-grid textarea {
+    width: 100%; font: 13px/1.5 var(--mono); padding: .5rem .6rem;
+    border: 1px solid var(--rule); border-radius: var(--radius);
+    background: var(--surface); color: var(--ink); resize: vertical;
+  }
+  .pick-out { list-style: none; margin: .4rem 0 1.4rem; padding: 0; max-height: 16rem; overflow: auto; }
+  .pick-out li { border-bottom: 1px solid var(--rule-soft); padding: .35rem 0; }
+  .pick-out button { display: block; width: 100%; text-align: left; background: none;
+                     border: 0; padding: 0; color: inherit; cursor: pointer; font: inherit; }
+  .pick-out .rowpath { margin-top: .1rem; }
+  .pick-token { font-family: var(--mono); font-size: .78rem; color: var(--accent-sub); }
+  @media (max-width: 860px) { .editor-grid { grid-template-columns: 1fr; } }
+</style>
+
+<script>
+/* Progressive enhancement. The form saves without any of this; the script only
+   spares the administrator from copying ids out of the browse view by hand. */
+(function () {
+  "use strict";
+  var box = document.getElementById("pick-q");
+  var out = document.getElementById("pick-out");
+  var body = document.getElementById("body");
+  var timer = null;
+
+  function results(items) {
+    out.textContent = "";
+    if (!items.length) {
+      var none = document.createElement("li");
+      none.className = "muted";
+      none.textContent = "No matches.";
+      out.appendChild(none);
+      return;
+    }
+    items.forEach(function (item) {
+      var li = document.createElement("li");
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.appendChild(Object.assign(document.createElement("span"),
+        { className: "name", textContent: item.name }));
+      btn.appendChild(Object.assign(document.createElement("span"),
+        { className: "pick-token", textContent: " " + item.token }));
+      btn.appendChild(Object.assign(document.createElement("span"),
+        { className: "rowpath", textContent: item.path }));
+      btn.addEventListener("click", function () { insert(item.token); });
+      li.appendChild(btn);
+      out.appendChild(li);
+    });
+  }
+
+  function insert(token) {
+    var at = body.selectionStart == null ? body.value.length : body.selectionStart;
+    var to = body.selectionEnd == null ? at : body.selectionEnd;
+    body.value = body.value.slice(0, at) + token + body.value.slice(to);
+    body.focus();
+    body.selectionStart = body.selectionEnd = at + token.length;
+  }
+
+  function search() {
+    var q = box.value.trim();
+    if (!q) { out.textContent = ""; return; }
+    fetch(box.dataset.url + "?q=" + encodeURIComponent(q), { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (data) { results(data.items || []); })
+      .catch(function () { out.textContent = ""; });
+  }
+
+  if (box && out && body && window.fetch) {
+    box.addEventListener("input", function () {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(search, 180);
+    });
+  }
+
+  var preview = document.getElementById("preview-btn");
+  var pane = document.getElementById("preview-out");
+  if (preview && pane && window.fetch) {
+    preview.addEventListener("click", function () {
+      fetch(preview.dataset.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "body=" + encodeURIComponent(body.value)
+      }).then(function (r) { return r.text(); })
+        .then(function (html) { pane.innerHTML = html; })
+        .catch(function () { pane.textContent = "Preview unavailable."; });
+    });
+  }
+})();
+</script>
+{% endblock %}
