@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}History of {{ node.name }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<style>
+  .hist-note { font-family: var(--mono); font-size: .78rem; color: var(--ink-faint); }
+  .hist-actions form { display: inline; margin: 0; }
+  .replace-card { max-width: 44rem; margin-top: var(--gap); }
+  .replace-card input[type="file"] { font: inherit; font-size: .9rem; color: var(--ink-soft); }
+  .form-note { color: var(--ink-soft); font-size: .9rem; margin: 0 0 1rem; }
+</style>
+
+<nav class="crumbs" aria-label="Breadcrumb">
+  {% for crumb in crumbs %}
+    <a href="{{ url_for('browse.browse', item_id=crumb.id) }}">{{ crumb.name or "Workspace" }}</a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+  {% endfor %}
+  <span class="crumb-here">{{ node.name }}</span>
+</nav>
+
+<div class="page-head">
+  <h1>History of {{ node.name }}</h1>
+  <p class="path">{{ "/" ~ node.path if node.path else "workspace root" }}</p>
+</div>
+
+<p class="result-note">
+  Every content change appends a version and nothing is ever rewritten, so a
+  restore is itself a new version rather than a rewind.
+  <a href="{{ back }}">Back to the folder</a>
+</p>
+
+<table class="table">
+  <thead>
+    <tr>
+      <th scope="col">When</th>
+      <th scope="col">Origin</th>
+      <th scope="col">Author</th>
+      <th scope="col" class="num">Size</th>
+      <th scope="col" class="col-actions">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for row in rows %}
+    <tr class="{{ 'is-deleted' if not row.available }}">
+      <td><time datetime="{{ row.created_at }}">{{ row.created_at|timestamp }}</time></td>
+      <td>
+        {{ row.origin }}
+        {% if row.note %}<span class="hist-note">{{ row.note }}</span>{% endif %}
+      </td>
+      <td>{{ row.author or "-" }}</td>
+      <td class="num">
+        {% if row.tombstone %}
+          <span class="tag">deleted</span>
+        {% elif row.pruned %}
+          <span class="tag">not retained</span>
+        {% else %}
+          {{ row.size|filesizeformat }}
+        {% endif %}
+      </td>
+      <td class="col-actions hist-actions">
+        {% if row.available %}
+          <a class="act"
+             href="{{ url_for('history.raw', version_id=row.id, item=node.id) }}">Download</a>
+          <form method="post"
+                action="{{ url_for('history.restore', version_id=row.id) }}">
+            <input type="hidden" name="item_id" value="{{ node.id }}">
+            <button class="act" type="submit"
+                    data-confirm="Restore this version of {{ node.name }}?">Restore</button>
+          </form>
+        {% else %}
+          <span class="act is-disabled" aria-disabled="true"
+                title="{{ 'This version is a deletion marker.' if row.tombstone
+                          else 'This version was pruned and its content is no longer retained.' }}">
+            Unavailable
+          </span>
+          <button class="act is-disabled" type="button" disabled>Restore</button>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td class="empty" colspan="5">
+      {{ "Folders have no version history." if node.is_dir else "No versions recorded yet." }}
+    </td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% if not node.is_dir and node.status == "active" %}
+  <div class="card replace-card">
+    <h2>Replace the contents</h2>
+    <p class="form-note">
+      The file keeps its identity, its links and this history. What is here now
+      becomes the previous version.
+    </p>
+    <form method="post" enctype="multipart/form-data" class="stack"
+          action="{{ url_for('items.replace', item_id=node.id) }}">
+      <label class="field">
+        <span class="label">New content</span>
+        <input type="file" name="file" required>
+      </label>
+      <button class="act act-primary" type="submit">Replace</button>
+    </form>
+  </div>
+{% endif %}
+{% endblock %}
