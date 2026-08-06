@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "_macros.html" import row_action, kind_badge %}
+{% set here = node.name or "Workspace" %}
+{% block title %}{{ here }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  {% for crumb in crumbs %}
+    <a href="{{ url_for('browse.browse', item_id=crumb.id) }}">{{ crumb.name or "Workspace" }}</a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+  {% endfor %}
+  <span class="crumb-here">{{ here }}</span>
+</nav>
+
+<div class="page-head">
+  <h1>{{ here }}</h1>
+  <p class="path">{{ "/" ~ node.path if node.path else "workspace root" }}</p>
+</div>
+
+<form class="toolbar" method="get" action="{{ url_for('browse.browse', item_id=node.id) }}">
+  <label class="field">
+    <span class="label">Filter</span>
+    <input type="search" name="q" value="{{ query }}" placeholder="Name or path" autocomplete="off">
+  </label>
+  <label class="check">
+    <input type="checkbox" name="deleted" value="1" {{ "checked" if show_deleted }}>
+    Show deleted
+  </label>
+  <button class="act act-primary" type="submit">Apply</button>
+  {% if query or show_deleted %}
+    <a class="act" href="{{ url_for('browse.browse', item_id=node.id) }}">Clear</a>
+  {% endif %}
+</form>
+
+<div class="layout">
+  <aside class="side">
+    <h2 class="side-title">Tree</h2>
+    <div class="tree" data-tree data-root="{{ root_id }}" data-current="{{ node.id }}"
+         data-url="{{ url_for('browse.api_tree') }}"
+         data-browse="{{ url_for('browse.browse') }}">
+      <p class="muted">Loading…</p>
+    </div>
+  </aside>
+
+  <section class="main-col">
+    {% if searching %}
+      <p class="result-note">{{ rows|length }} match{{ "" if rows|length == 1 else "es" }}
+         for &ldquo;{{ query }}&rdquo; across the whole workspace.</p>
+    {% endif %}
+
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col" class="col-kind">Kind</th>
+          <th scope="col">Name</th>
+          <th scope="col" class="num">Size</th>
+          <th scope="col">Updated</th>
+          <th scope="col" class="col-actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}
+        <tr class="{{ 'is-deleted' if row.status != 'active' }}">
+          <td class="col-kind">{{ kind_badge(row) }}</td>
+          <td>
+            {% if row.is_dir %}
+              <a class="name" href="{{ url_for('browse.browse', item_id=row.id) }}">{{ row.name }}</a>
+            {% else %}
+              <a class="name" href="{{ url_for('browse.by_id', n=row.id) }}">{{ row.name }}</a>
+            {% endif %}
+            {% if row.status != 'active' %}<span class="tag">deleted</span>{% endif %}
+            {% if searching %}<span class="rowpath">{{ row.path }}</span>{% endif %}
+          </td>
+          <td class="num">{{ row.size|filesizeformat }}</td>
+          <td><time datetime="{{ row.updated_at }}">{{ row.updated_at|timestamp }}</time></td>
+          <td class="col-actions">
+            {% if not row.is_dir and row.status == 'active' %}
+              <a class="act" href="{{ url_for('browse.raw', item_id=row.id) }}?download=1">Download</a>
+            {% endif %}
+            {% for action in actions %}{{ row_action(action, row.id) }}{% endfor %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td class="empty" colspan="5">
+          {{ "Nothing matches that filter." if searching else "This folder is empty." }}
+        </td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}
