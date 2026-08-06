@@ -6,6 +6,7 @@ bit 2 = mismatches); 8 and above are genuine failures.
 
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 import subprocess
@@ -25,7 +26,7 @@ class WindowsBackend(FsBackend):
     def copy_tree(self, src: Path, dst: Path, *, mirror: bool = False) -> CopyResult:
         src, dst = Path(src), Path(dst)
         dst.mkdir(parents=True, exist_ok=True)
-        args = ["robocopy", str(src), str(dst), "/MIR" if mirror else "/E",
+        args = ["robocopy", long_path(src), long_path(dst), "/MIR" if mirror else "/E",
                 "/R:2", "/W:2", "/NFL", "/NDL", "/NP", "/NJH"]
         proc = subprocess.run(args, capture_output=True, text=True, shell=False)
         out = (proc.stdout or "") + (proc.stderr or "")
@@ -42,24 +43,32 @@ class WindowsBackend(FsBackend):
         shutil.copy2(src, dst)
 
     def scan(self, root: Path) -> list[ScanEntry]:
+        """Walk the tree in extended-length form.
+
+        A plain walk of the department share reports hundreds of "cannot find
+        the path specified" errors that are really MAX_PATH failures, so the
+        walk starts from the prefixed root and relpaths are measured against
+        it rather than against the caller's path.
+        """
         root = Path(root)
         out: list[ScanEntry] = []
         if not root.exists():
             return out
-        for dirpath, dirnames, filenames in os.walk(root):
+        base_root = Path(long_path(root))
+        for dirpath, dirnames, filenames in os.walk(base_root):
             dirnames.sort()
             filenames.sort()
             base = Path(dirpath)
             for d in dirnames:
                 p = base / d
-                out.append(ScanEntry(_rel(root, p), True, 0, _mtime(p)))
+                out.append(ScanEntry(_rel(base_root, p), True, 0, _mtime(p)))
             for f in filenames:
                 p = base / f
                 try:
                     size = p.stat().st_size
                 except OSError:
                     continue
-                out.append(ScanEntry(_rel(root, p), False, size, _mtime(p)))
+                out.append(ScanEntry(_rel(base_root, p), False, size, _mtime(p)))
         out.sort(key=lambda e: e.relpath)
         return out
 
@@ -75,18 +84,27 @@ class WindowsBackend(FsBackend):
 
     # ---- security descriptors ---------------------------------------------
     def save_acls(self, root: Path, dump_file: Path) -> AclDump:
+        root = Path(root)
         dump_file = Path(dump_file)
         dump_file.parent.mkdir(parents=True, exist_ok=True)
         proc = subprocess.run(
-            ["icacls", str(root), "/save", str(dump_file), "/t", "/c", "/q"],
+            ["icacls", long_path(root), "/save", str(dump_file), "/t", "/c", "/q"],
             capture_output=True, text=True,
         )
         if not dump_file.exists():
             raise BackendError(f"icacls /save produced nothing: {proc.stderr or proc.stdout}")
-        return self.load_acl_dump(dump_file)
+        return self.load_acl_dump(dump_file, strip_prefix=root.name)
 
-    def load_acl_dump(self, dump_file: Path) -> AclDump:
-        """Parse an icacls save file: alternating path / D:... SDDL lines."""
+    def load_acl_dump(self, dump_file: Path, *, strip_prefix: str = "") -> AclDump:
+        """Parse an icacls save file: alternating path / D:... SDDL lines.
+
+        Verified against real icacls output on Windows Server 2019: the file is
+        UTF-16 and the paths are relative to the *parent* of the saved root, so
+        they carry the root folder's own name as a first segment. The rest of
+        the system keys ACLs by path relative to the root itself, so that
+        segment is stripped here. Without it every lookup misses and publish
+        reapplies nothing while reporting success.
+        """
         p = Path(dump_file)
         if not p.exists():
             return AclDump({})
@@ -102,7 +120,7 @@ class WindowsBackend(FsBackend):
                     entries[pending] = line
                     pending = None
             else:
-                pending = line.replace("\\", "/").strip("/")
+                pending = _relative_key(line, strip_prefix)
         return AclDump(entries)
 
     def read_sddl(self, path: Path) -> str:
@@ -111,7 +129,7 @@ class WindowsBackend(FsBackend):
         with tempfile.TemporaryDirectory() as td:
             dump = Path(td) / "one.acl"
             subprocess.run(
-                ["icacls", str(path), "/save", str(dump), "/c", "/q"],
+                ["icacls", long_path(path), "/save", str(dump), "/c", "/q"],
                 capture_output=True, text=True,
             )
             entries = self.load_acl_dump(dump).entries
@@ -127,7 +145,7 @@ class WindowsBackend(FsBackend):
             dump = Path(td) / "one.acl"
             dump.write_text(f"{name}\r\n{sddl}\r\n", encoding="utf-16")
             proc = subprocess.run(
-                ["icacls", str(parent), "/restore", str(dump), "/c", "/q"],
+                ["icacls", long_path(parent), "/restore", str(dump), "/c", "/q"],
                 capture_output=True, text=True,
             )
             if proc.returncode != 0:
@@ -175,6 +193,40 @@ def _parse_robocopy_summary(out: str) -> tuple[int, int, int]:
         else:
             total = n
     return files, dirs, total
+
+
+def _relative_key(line: str, strip_prefix: str) -> str:
+    """Turn an icacls save-file path into a key relative to the saved root."""
+    rel = line.replace("\\", "/").strip("/")
+    if strip_prefix:
+        head, _, tail = rel.partition("/")
+        if head.lower() == strip_prefix.lower():
+            rel = tail
+    return rel
+
+
+def long_path(path: Path) -> str:
+    r"""Return a path in extended-length form so it can exceed 260 characters.
+
+    The department share is full of deeply nested folders with long Arabic and
+    French names; a plain scan of it reports hundreds of "The system cannot
+    find the path specified" errors that are really MAX_PATH failures. The
+    `\\?\` prefix lifts the limit, and UNC paths take the `\\?\UNC\server\share`
+    form rather than keeping their leading double slash.
+
+    Already-prefixed and relative paths are returned untouched.
+    """
+    text = str(path)
+    if text.startswith("\\\\?\\"):
+        return text
+    # ntpath rather than os.path: this must be testable off Windows, where
+    # os.path would not treat a backslash as a separator at all.
+    norm = ntpath.normpath(text.replace("/", "\\"))
+    if norm.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + norm[2:]
+    if ntpath.isabs(norm) and len(norm) > 1 and norm[1] == ":":
+        return "\\\\?\\" + norm
+    return text
 
 
 def _looks_like_sddl(line: str) -> bool:
