@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ status }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<div class="card error-card">
+  <p class="error-status">{{ status }}</p>
+  <h1>{{ {
+      404: "Not found",
+      403: "Not allowed",
+      409: "Refused",
+      400: "Bad request",
+      500: "Server error",
+    }.get(status, "Error") }}</h1>
+  <p class="lede">{{ message }}</p>
+  {% if code %}<p class="muted">Code: {{ code }}</p>{% endif %}
+  <p><a class="act act-primary" href="{{ url_for('browse.browse') }}">Back to browse</a></p>
+</div>
+{% endblock %}

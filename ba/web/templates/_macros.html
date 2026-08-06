@@ -1,0 +1,26 @@
+{# Shared fragments. Anything that renders a route which a later build phase
+   owns goes through has_endpoint, so nothing here needs editing when it lands. #}
+
+{% macro navlink(label, endpoint) -%}
+  {%- if has_endpoint(endpoint) -%}
+    <a class="nav-link{{ ' is-current' if request.endpoint == endpoint }}"
+       href="{{ endpoint_url(endpoint) }}">{{ label }}</a>
+  {%- else -%}
+    <span class="nav-link is-disabled" aria-disabled="true"
+          title="Not built yet">{{ label }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro row_action(action, item_id) -%}
+  {%- if has_endpoint(action.endpoint) -%}
+    <a class="act{{ ' act-danger' if action.danger }}"
+       href="{{ endpoint_url(action.endpoint, item_id=item_id) }}">{{ action.label }}</a>
+  {%- else -%}
+    <span class="act is-disabled" aria-disabled="true"
+          title="Not built yet">{{ action.label }}</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro kind_badge(item) -%}
+  <span class="kind kind-{{ item|icon }}">{{ item|icon }}</span>
+{%- endmacro %}
