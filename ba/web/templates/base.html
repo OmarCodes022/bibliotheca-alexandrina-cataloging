@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Cataloging Workspace{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+{% from "_macros.html" import navlink %}
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="{{ url_for('browse.browse') }}">
+      <span class="brand-mark">BA</span>
+      <span class="brand-name">Cataloging Workspace</span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      {{ navlink("Browse", "browse.browse") }}
+      {{ navlink("Nav pages", "navpages.index") }}
+      {{ navlink("Sync", "sync.index") }}
+      {{ navlink("Publish", "publish.index") }}
+      {{ navlink("Settings", "settings.index") }}
+    </nav>
+    <div class="session">
+      {% if logged_in %}
+        <form method="post" action="{{ url_for('auth.logout') }}">
+          <button class="act" type="submit">Sign out</button>
+        </form>
+      {% elif request.endpoint != 'auth.login' %}
+        <a class="act" href="{{ url_for('auth.login') }}">Sign in</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+
+{% block banner %}
+  {% if probe %}
+    <div class="banner" role="alert">
+      <strong>Rights probe failed.</strong>
+      Publish will skip permission reapplication until this is resolved with IT.
+      {% if probe.detail %}<span class="banner-detail">{{ probe.detail }}</span>{% endif %}
+    </div>
+  {% endif %}
+{% endblock %}
+
+<main id="main" class="wrap">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="flashes">
+        {% for category, message in messages %}
+          <p class="flash flash-{{ category }}">{{ message }}</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="wrap foot">
+  <span>Bibliotheca Alexandrina &middot; Cataloging Department</span>
+  <span>Workspace staging copy. The share is only changed by an explicit publish.</span>
+</footer>
+
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>
