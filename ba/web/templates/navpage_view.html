@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('navpages.index') }}">Nav pages</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-here">{{ page.title }}</span>
+</nav>
+
+<div class="toolbar">
+  <span class="path">/pages/{{ page.slug }}</span>
+  <span class="muted">Updated {{ page.updated_at|timeago }}</span>
+  {% if logged_in %}
+    <a class="act" href="{{ url_for('navpages.edit', slug=page.slug) }}">Edit</a>
+  {% endif %}
+</div>
+
+{# `fragment` is the service renderer's own output: it escapes item names,
+   token labels and the title, and emits the <h1>. Marked safe in the route. #}
+<article class="card pagebody">{{ fragment }}</article>
+
+<style>
+  .pagebody { max-width: 46rem; }
+  .pagebody h1 { margin-top: 0; }
+  .pagebody :where(p, ul, ol, table) { color: var(--ink-soft); }
+  .pagebody code { font-family: var(--mono); font-size: .85em; }
+  .broken-link { color: var(--danger); font-family: var(--mono); font-size: .85em; }
+</style>
+{% endblock %}

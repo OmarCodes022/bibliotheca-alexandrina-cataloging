@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Links in {{ item.name }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('browse.browse') }}">Workspace</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-here">Links in this document</span>
+</nav>
+
+<div class="page-head">
+  <h1>Links in {{ item.name }}</h1>
+  <p class="path">{{ "/" ~ item.path if item.path else "workspace root" }}</p>
+</div>
+
+<div class="toolbar">
+  <a class="act" href="{{ url_for('links.to', item_id=item.id) }}">What links here</a>
+  {% if not item.is_dir and item.status == 'active' %}
+    <a class="act" href="{{ url_for('browse.raw', item_id=item.id) }}?download=1">Download</a>
+  {% endif %}
+</div>
+
+{% if error %}
+  <p class="flash flash-error">
+    {{ error }}
+    {% if error_page %}
+      <a href="{{ url_for('navpages.edit', slug=error_page) }}">Edit that page body</a>.
+    {% endif %}
+  </p>
+{% endif %}
+
+{% if unsupported %}
+  <div class="card">
+    <h2>No link editing for this file</h2>
+    <p class="lede">{{ unsupported }}</p>
+    <p class="muted">Supported types: {{ supported|join(", ") }}.</p>
+  </div>
+{% else %}
+  <p class="lede">
+    Targets are stored as <code>ba-item:&lt;id&gt;</code> in the workspace copy, so a
+    retarget survives every later move. Publish is what turns them into paths.
+  </p>
+
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">Anchor text</th>
+        <th scope="col">Target</th>
+        <th scope="col">Location</th>
+        <th scope="col">Retarget</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td>{{ row.anchor_text or "" }}</td>
+        <td>
+          {% if row.target_item %}
+            <a class="name" href="{{ url_for('browse.by_id', n=row.target_item) }}">{{ row.target_label }}</a>
+            <span class="rowpath">item {{ row.target_item }}</span>
+          {% else %}
+            <span class="path">{{ row.target_label }}</span>
+            <span class="rowpath">external</span>
+          {% endif %}
+        </td>
+        <td><span class="path">{{ row.location_hint or "" }}</span></td>
+        <td>
+          <form class="retarget" method="post"
+                action="{{ url_for('links.retarget', link_id=row.id) }}">
+            <input type="hidden" name="item_id" value="{{ item.id }}">
+            <input type="hidden" name="back" value="edit">
+            <div class="picker">
+              <input type="search" class="pick-q" autocomplete="off" placeholder="Find an item"
+                     data-pick data-url="{{ url_for('navpages.pick') }}">
+              <ul class="pick-out"></ul>
+            </div>
+            <input type="number" name="target" min="1" placeholder="Item id" class="pick-target">
+            <input type="url" name="external_url" placeholder="https://...">
+            <button class="act" type="submit">Retarget</button>
+          </form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td class="empty" colspan="4">This document has no hyperlinks.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endif %}
+
+<style>
+  .retarget { display: flex; flex-wrap: wrap; gap: .35rem; align-items: flex-start; margin: 0; }
+  .retarget input { max-width: 11rem; }
+  .picker { position: relative; }
+  .pick-out { list-style: none; margin: .2rem 0 0; padding: 0; max-height: 11rem; overflow: auto; }
+  .pick-out li { border-bottom: 1px solid var(--rule-soft); }
+  .pick-out button { display: block; width: 100%; text-align: left; background: none;
+                     border: 0; padding: .25rem 0; color: inherit; cursor: pointer; font: inherit; }
+</style>
+
+<script>
+/* Fills the id field from a search. The field is always typeable, so the form
+   works with scripting off; ids are shown on every nav page picker result. */
+(function () {
+  "use strict";
+  if (!window.fetch) return;
+  var timer = null;
+
+  function show(form, items) {
+    var out = form.querySelector(".pick-out");
+    out.textContent = "";
+    items.forEach(function (item) {
+      var li = document.createElement("li");
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = item.name + " " + item.token;
+      btn.title = item.path;
+      btn.addEventListener("click", function () {
+        form.querySelector(".pick-target").value = item.id;
+        out.textContent = "";
+      });
+      li.appendChild(btn);
+      out.appendChild(li);
+    });
+  }
+
+  document.addEventListener("input", function (event) {
+    var box = event.target.closest("[data-pick]");
+    if (!box) return;
+    var form = box.closest("form");
+    window.clearTimeout(timer);
+    timer = window.setTimeout(function () {
+      var q = box.value.trim();
+      if (!q) { form.querySelector(".pick-out").textContent = ""; return; }
+      fetch(box.dataset.url + "?q=" + encodeURIComponent(q), { headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json(); })
+        .then(function (data) { show(form, data.items || []); })
+        .catch(function () { form.querySelector(".pick-out").textContent = ""; });
+    }, 180);
+  });
+})();
+</script>
+{% endblock %}

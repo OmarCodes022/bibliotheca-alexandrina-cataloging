@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Nav pages - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Nav pages</h1>
+  <p class="lede">
+    Markdown pages that link to items by id, so they survive every restructure.
+    A page with a folder set is also written into the share as
+    <code>index.html</code> at the next publish.
+  </p>
+</div>
+
+<div class="toolbar">
+  {% if logged_in %}
+    <a class="act act-primary" href="{{ url_for('navpages.new') }}">New page</a>
+  {% endif %}
+</div>
+
+<table class="table">
+  <thead>
+    <tr>
+      <th scope="col">Title</th>
+      <th scope="col">Slug</th>
+      <th scope="col">Publishes to</th>
+      <th scope="col">Updated</th>
+      <th scope="col" class="col-actions">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for page in pages %}
+    <tr>
+      <td><a class="name" href="{{ url_for('navpages.view', slug=page.slug) }}">{{ page.title }}</a></td>
+      <td><span class="path">{{ page.slug }}</span></td>
+      <td>
+        {% if page.publish_label %}
+          <span class="path">{{ page.publish_label }}</span>
+        {% else %}
+          <span class="muted">portal only</span>
+        {% endif %}
+      </td>
+      <td><time datetime="{{ page.updated_at }}">{{ page.updated_at|timestamp }}</time></td>
+      <td class="col-actions">
+        <a class="act" href="{{ url_for('navpages.view', slug=page.slug) }}">View</a>
+        {% if logged_in %}
+          <a class="act" href="{{ url_for('navpages.edit', slug=page.slug) }}">Edit</a>
+          <form class="inline-form" method="post"
+                action="{{ url_for('navpages.delete', slug=page.slug) }}">
+            <button class="act act-danger" type="submit"
+                    data-confirm="Delete the page '{{ page.title }}'?">Delete</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td class="empty" colspan="5">No nav pages yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<style>
+  /* Only new shape here: a POST button that has to sit in a row of links. */
+  .inline-form { display: inline; margin: 0; }
+  .col-actions .inline-form .act { margin-left: .25rem; }
+</style>
+{% endblock %}
