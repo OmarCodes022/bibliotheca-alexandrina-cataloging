@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% set is_queue = view == "queue" %}
+{% block title %}{{ "Conflict queue" if is_queue else "Sync" }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+{% if is_queue %}
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('sync.index') }}">Sync</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-here">Conflicts</span>
+</nav>
+{% endif %}
+
+<div class="page-head">
+  <h1>{{ "Conflict queue" if is_queue else "Sync" }}</h1>
+  <p class="lede">
+    Sync reads the share and reconciles it with the workspace. It never writes to
+    the share: that only happens on an explicit publish.
+  </p>
+</div>
+
+{% if not is_queue %}
+  <table class="table">
+    <tbody>
+      <tr>
+        <th scope="row">Last run</th>
+        <td>
+          {% if status.last_run %}
+            <time datetime="{{ status.last_run.started_at }}">{{ status.last_run.started_at|timestamp }}</time>
+            <span class="muted">{{ status.last_run.started_at|timeago }}</span>
+          {% else %}
+            <span class="muted">No sync has run yet.</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Outcome</th>
+        <td>
+          {% if not status.last_run %}
+            <span class="muted">Nothing to report.</span>
+          {% elif status.last_run.ok %}
+            <span class="tag">ok</span>
+            {% set s = status.last_run.summary %}
+            {% if s is mapping %}
+              {{ s.pulled|length }} pulled, {{ s.added|length }} added,
+              {{ s.moved|length }} moved, {{ s.deleted|length }} deleted,
+              {{ s.conflicts|length }} conflicts, {{ s.scanned }} scanned
+            {% endif %}
+          {% else %}
+            <span class="tag">failed</span> {{ status.last_run.error }}
+          {% endif %}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Share</th>
+        <td>
+          <span class="tag">{{ "reachable" if status.share_reachable else "unreachable" }}</span>
+          <span class="path">{{ status.share_path }}</span>
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Schedule</th>
+        <td>
+          Every {{ status.interval_minutes }} minutes,
+          {{ "enabled" if status.enabled else "disabled" }}.
+          {% if has_endpoint('settings.index') %}
+            <a href="{{ endpoint_url('settings.index') }}">Change in settings</a>
+          {% endif %}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Scheduler thread</th>
+        <td>
+          {% if not scheduler.available %}
+            <span class="muted">Not built yet. Sync runs only when you run it here.</span>
+          {% elif scheduler.running %}
+            <span class="tag">running</span>
+          {% else %}
+            <span class="tag">stopped</span>
+            <span class="muted">Sync runs only when you run it here.</span>
+          {% endif %}
+          {% if scheduler.last_error %}<span class="path">{{ scheduler.last_error }}</span>{% endif %}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Open conflicts</th>
+        <td>
+          {{ status.open_conflicts }}
+          {% if status.open_conflicts %}
+            <a href="{{ url_for('sync.conflicts') }}">Review them</a>
+          {% endif %}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+
+  {% if logged_in %}
+    <form method="post" action="{{ url_for('sync.run') }}" class="toolbar">
+      <button class="act act-primary" type="submit">Run a sync pass now</button>
+      <span class="muted">Reads the share, pulls what changed there, queues anything contested.</span>
+    </form>
+  {% endif %}
+
+  <h2>Pending changes a publish would carry</h2>
+  {% if pending.note %}<p class="muted">{{ pending.note }}</p>{% endif %}
+  {% if pending.sections %}
+    <table class="table">
+      <thead>
+        <tr><th scope="col">Section</th><th scope="col" class="num">Count</th><th scope="col">Entries</th></tr>
+      </thead>
+      <tbody>
+        {% for section in pending.sections %}
+          <tr>
+            <td>{{ section.name }}</td>
+            <td class="num">{{ section.count }}</td>
+            <td><span class="path">{{ section.entries|join(", ") }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif pending.sections is not none %}
+    <p class="muted">Nothing is waiting to be published.</p>
+  {% endif %}
+
+  <h2>Conflicts</h2>
+{% endif %}
+
+<table class="table">
+  <thead>
+    <tr>
+      <th scope="col">Kind</th>
+      <th scope="col">Item</th>
+      <th scope="col">Detected</th>
+      <th scope="col" class="col-actions">Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in conflicts %}
+      <tr>
+        <td><span class="tag">{{ row.kind|replace("_", " ") }}</span></td>
+        <td>
+          <a class="name" href="{{ url_for('sync.conflict', conflict_id=row.id) }}">{{ row.item_name }}</a>
+          <span class="rowpath">{{ row.workspace_path or row.share_relpath }}</span>
+        </td>
+        <td><time datetime="{{ row.detected_at }}">{{ row.detected_at|timestamp }}</time></td>
+        <td class="col-actions">
+          <a class="act" href="{{ url_for('sync.conflict', conflict_id=row.id) }}">Review and resolve</a>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td class="empty" colspan="4">No open conflicts.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<p class="muted">
+  Conflicts are never resolved automatically or in bulk. Each one is opened,
+  compared and decided on its own screen.
+</p>
+{% endblock %}
