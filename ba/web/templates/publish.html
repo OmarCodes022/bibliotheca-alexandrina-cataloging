@@ -1,0 +1,384 @@
+{% extends "base.html" %}
+{% set meta = diff.meta %}
+{% set counts = meta.counts %}
+{% set deletes = diff.structure | selectattr("kind", "equalto", "delete") | list %}
+{% set restructures = diff.structure | rejectattr("kind", "equalto", "delete") | list %}
+{% set flagged = diff.permissions | selectattr("warning") | list %}
+{% set routine = diff.permissions | rejectattr("warning") | list %}
+{% set documents = diff.links | selectattr("kind", "equalto", "document") | list %}
+{% set pages = diff.links | selectattr("kind", "equalto", "nav_page") | list %}
+{% set nothing_to_do = not (counts.total or diff.links) %}
+{% block title %}Publish - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<style>
+  /* Scoped to the review screen: nothing else in the system weighs one section
+     against another, and nothing else has to shout. */
+  .tiles { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: var(--gap); }
+  .tile {
+    background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius);
+    padding: .5rem .9rem; min-width: 8.5rem; color: var(--ink-soft);
+  }
+  .tile .n { display: block; font-family: var(--serif); font-size: 1.5rem; color: var(--ink); }
+  .tile .l { font-size: .74rem; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-faint); }
+  .tile-delete { border-color: var(--danger); border-width: 2px; }
+  .tile-delete .n, .tile-delete .l { color: var(--danger); }
+
+  .loud {
+    border: 2px solid var(--danger); border-radius: var(--radius);
+    background: var(--surface); padding: 1rem 1.1rem; margin: 0 0 var(--gap);
+  }
+  .loud-head {
+    font-family: var(--sans); font-size: 1rem; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--danger); margin: 0 0 .4rem;
+  }
+  .loud p { margin: 0 0 .7rem; color: var(--ink-soft); font-size: .9rem; }
+  .loud-list { list-style: none; margin: 0; padding: 0; }
+  .loud-list li { padding: .3rem 0; border-top: 1px solid var(--rule-soft); }
+  .loud-list .name { color: var(--ink); }
+
+  .warn-block {
+    border: 1px solid var(--warn-ink); background: var(--warn-bg); color: var(--warn-ink);
+    border-radius: var(--radius); padding: .9rem 1.1rem; margin: 0 0 var(--gap);
+  }
+  .warn-block h3 { font-family: var(--sans); font-size: .95rem; margin: 0 0 .4rem; color: inherit; }
+  .warn-block p, .warn-block li { font-size: .88rem; margin: 0 0 .5rem; }
+  .warn-block ul { margin: 0; padding-left: 1.1rem; }
+  .warn-item { border-top: 1px solid rgba(0, 0, 0, .12); padding-top: .6rem; margin-top: .6rem; }
+  .warn-item .path { color: inherit; opacity: .85; }
+
+  .section { margin: 0 0 1.8rem; }
+  .section-head { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+  .section-head .count { color: var(--ink-faint); font-size: .85rem; }
+  .linklist { list-style: none; margin: .2rem 0 0; padding: 0; font-size: .82rem; }
+  .linklist li { padding: .1rem 0; color: var(--ink-soft); }
+  .linklist code { font-family: var(--mono); font-size: .76rem; }
+
+  .confirm-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); }
+  @media (max-width: 820px) { .confirm-pair { grid-template-columns: 1fr; } }
+  .confirm-card {
+    background: var(--surface); border: 1px solid var(--rule);
+    border-radius: var(--radius); padding: .9rem 1.1rem;
+  }
+  .confirm-card h3 { font-size: 1.05rem; margin-bottom: .3rem; }
+  .confirm-card p { font-size: .88rem; color: var(--ink-soft); margin: 0 0 .8rem; }
+  .confirm-real { border-color: var(--accent); border-width: 2px; }
+  .token { font-family: var(--mono); font-size: .72rem; color: var(--ink-faint); }
+</style>
+
+<div class="page-head">
+  <h1>Publish</h1>
+  <p class="lede">
+    Everything on this page is what the workspace would write onto the departmental
+    share. The share has already been re-read for this diff. Nothing moves until you
+    confirm at the bottom.
+  </p>
+  <p class="path">{{ meta.share_path }}</p>
+</div>
+
+{% for note in meta.notes %}
+  <p class="flash flash-error">{{ note }}</p>
+{% endfor %}
+
+<div class="tiles">
+  <div class="tile"><span class="n">{{ counts.structure }}</span><span class="l">Structure</span></div>
+  <div class="tile"><span class="n">{{ counts.content }}</span><span class="l">Content</span></div>
+  <div class="tile"><span class="n">{{ counts.permissions }}</span><span class="l">Permissions</span></div>
+  <div class="tile"><span class="n">{{ counts.links + counts.nav_pages }}</span><span class="l">Link rewrites</span></div>
+  <div class="tile tile-delete"><span class="n">{{ meta.delete_count }}</span><span class="l">Deletions</span></div>
+</div>
+
+{% if meta.delete_count %}
+  <section class="loud" id="deletes" aria-labelledby="deletes-head">
+    <h2 class="loud-head" id="deletes-head">
+      {{ meta.delete_count }} item{{ "" if meta.delete_count == 1 else "s" }} will be deleted from the share
+    </h2>
+    <p>
+      This is the irreversible half of a publish. Colleagues lose these paths the
+      moment it runs, and the only way back is the snapshot taken immediately
+      before the first byte moves. Read every line.
+    </p>
+    <ul class="loud-list">
+      {% for entry in deletes %}
+        <li>
+          <span class="name">{{ entry.name }}</span>
+          {% if entry.is_dir %}<span class="tag">folder and everything in it</span>{% endif %}
+          <span class="rowpath">{{ entry.from }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+<!-- 1. Structure ------------------------------------------------------------>
+<section class="section" id="structure">
+  <div class="section-head">
+    <h2>1. Structure</h2>
+    <span class="count">{{ counts.creates }} created, {{ counts.moves }} moved,
+      {{ counts.renames }} renamed, {{ counts.deletes }} deleted</span>
+  </div>
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">Change</th><th scope="col">Item</th>
+        <th scope="col">On the share now</th><th scope="col">After publish</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in restructures %}
+        <tr>
+          <td><span class="tag">{{ entry.kind }}</span></td>
+          <td>
+            <span class="name">{{ entry.name }}</span>
+            {% if entry.is_dir %}<span class="kind kind-dir">dir</span>{% endif %}
+          </td>
+          <td><span class="path">{{ entry.from or "not on the share yet" }}</span></td>
+          <td><span class="path">{{ entry.to }}</span></td>
+        </tr>
+      {% endfor %}
+      {% if deletes %}
+        <tr>
+          <td><span class="tag">delete</span></td>
+          <td colspan="3">
+            {{ deletes|length }} deletion{{ "" if deletes|length == 1 else "s" }},
+            listed in full <a href="#deletes">at the top of this page</a>.
+          </td>
+        </tr>
+      {% endif %}
+      {% if not diff.structure %}
+        <tr><td class="empty" colspan="4">No creates, moves, renames or deletes.</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</section>
+
+<!-- 2. Content -------------------------------------------------------------->
+<section class="section" id="content">
+  <div class="section-head">
+    <h2>2. Content</h2>
+    <span class="count">{{ counts.content }} modified file{{ "" if counts.content == 1 else "s" }}</span>
+  </div>
+  <table class="table">
+    <thead>
+      <tr>
+        <th scope="col">File</th><th scope="col">Path on the share</th>
+        <th scope="col" class="num">Size</th><th scope="col">Version being sent</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in diff.content %}
+        <tr>
+          <td>
+            <span class="name">{{ entry.name }}</span>
+            {% if entry.moved %}<span class="tag">also moved</span>{% endif %}
+          </td>
+          <td>
+            <span class="path">{{ entry.to }}</span>
+            {% if entry.moved %}<span class="rowpath">was {{ entry.from }}</span>{% endif %}
+          </td>
+          <td class="num">{{ entry.size|filesizeformat }}</td>
+          <td>
+            {{ entry.origin|replace("_", " ") }}
+            {% if entry.author %}by {{ entry.author }}{% endif %}
+            {% if entry.version_at %}
+              <time datetime="{{ entry.version_at }}">{{ entry.version_at|timestamp }}</time>
+            {% endif %}
+            <span class="rowpath">version {{ entry.version_count }} of this item</span>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td class="empty" colspan="4">No file contents change.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- 3. Permissions ---------------------------------------------------------->
+<section class="section" id="permissions">
+  <div class="section-head">
+    <h2>3. Permissions</h2>
+    <span class="count">{{ counts.permissions }} explicit
+      descriptor{{ "" if counts.permissions == 1 else "s" }} reapplied</span>
+  </div>
+
+  {% if flagged %}
+    <div class="warn-block" id="permissions-warnings" role="alert">
+      <h3>{{ flagged|length }} restricted item{{ "" if flagged|length == 1 else "s" }} landing under different permissions</h3>
+      <p>
+        The highest-risk change on this page. An item with its own access list is
+        moving into a folder governed by something else, so who can read it after
+        publish is not who can read it now.
+      </p>
+      {% for entry in flagged %}
+        <div class="warn-item">
+          <strong>{{ entry.name }}</strong>
+          <span class="path">{{ entry.from or "new" }} &rarr; {{ entry.to }}</span>
+          <p>{{ entry.warning }}</p>
+          <p class="path">{{ entry.summary or entry.trustees|join(", ") }}</p>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <table class="table" id="permissions-routine">
+    <thead>
+      <tr>
+        <th scope="col">Item</th><th scope="col">Path after publish</th>
+        <th scope="col">Change</th><th scope="col">Access being reapplied</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in routine %}
+        <tr>
+          <td><span class="name">{{ entry.name }}</span></td>
+          <td><span class="path">{{ entry.to }}</span></td>
+          <td><span class="tag">{{ entry.kind }}</span></td>
+          <td>{{ entry.summary or entry.trustees|join(", ") }}</td>
+        </tr>
+      {% else %}
+        <tr>
+          <td class="empty" colspan="4">
+            {% if flagged %}
+              Nothing beyond the flagged items above.
+            {% else %}
+              No explicit permissions are in play. Items published here inherit from
+              where they land, which is what they already do.
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<!-- 4. Link rewrites -------------------------------------------------------->
+<section class="section" id="links">
+  <div class="section-head">
+    <h2>4. Link rewrites</h2>
+    <span class="count">{{ documents|length }} document{{ "" if documents|length == 1 else "s" }},
+      {{ pages|length }} nav page{{ "" if pages|length == 1 else "s" }}</span>
+  </div>
+  <p class="muted">
+    Only the published copies are rewritten. The workspace keeps its id links, so
+    the next restructure costs nothing.
+  </p>
+  <table class="table">
+    <thead>
+      <tr><th scope="col">Published artifact</th><th scope="col">Path</th><th scope="col">Rewritten to</th></tr>
+    </thead>
+    <tbody>
+      {% for entry in documents %}
+        <tr>
+          <td><span class="name">{{ entry.name }}</span>
+              <span class="rowpath">{{ entry.count }} link{{ "" if entry.count == 1 else "s" }}</span></td>
+          <td><span class="path">{{ entry.path }}</span></td>
+          <td>
+            <ul class="linklist">
+              {% for link in entry.links %}
+                <li>
+                  {{ link.anchor_text or "untitled link" }} &rarr;
+                  {% if link.href %}<code>{{ link.href }}</code>
+                  {% else %}<span class="tag">target not published</span>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </td>
+        </tr>
+      {% endfor %}
+      {% for page in pages %}
+        <tr>
+          <td><span class="name">{{ page.name }}</span> <span class="tag">nav page</span></td>
+          <td><span class="path">{{ page.path }}</span></td>
+          <td><span class="path">{{ page.to }}</span></td>
+        </tr>
+      {% endfor %}
+      {% if not diff.links %}
+        <tr><td class="empty" colspan="3">No published document links anywhere, so nothing is rewritten.</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</section>
+
+<!-- Confirm ----------------------------------------------------------------->
+<h2 id="confirm">Confirm</h2>
+
+{% if meta.probe.ok is false %}
+  <div class="warn-block" role="alert">
+    <h3>Permissions will NOT be reapplied by this publish</h3>
+    <p>
+      The rights probe failed, so this host may not write security descriptors to
+      the share{% if meta.probe.detail %}: {{ meta.probe.detail }}{% endif %}.
+    </p>
+    <p>
+      Every item this publish writes or moves will inherit permissions from wherever
+      it lands. A restricted document can become readable by anyone who can read its
+      new folder, and nothing here will say so afterwards. The content still reaches
+      colleagues; the access control does not. Resolve it with IT, or check the
+      affected items by hand once this has run.
+    </p>
+  </div>
+{% endif %}
+
+{% if meta.blocked %}
+  <div class="warn-block" role="alert">
+    <h3>Publish is blocked</h3>
+    <ul>
+      {% for reason in meta.reasons %}<li>{{ reason }}</li>{% endfor %}
+    </ul>
+    <p>
+      There is no confirm button on this page while that is true. Clear the reasons
+      above and reload.
+      {% if meta.open_conflicts and has_endpoint('sync.conflicts') %}
+        <a href="{{ endpoint_url('sync.conflicts') }}">Go to the conflict queue</a>.
+      {% endif %}
+    </p>
+  </div>
+{% elif nothing_to_do %}
+  <p class="muted">
+    There is nothing to publish. The share already holds what the workspace says it
+    should, so no confirm button is offered.
+  </p>
+{% elif not logged_in %}
+  <p class="muted">Sign in to publish. Reviewing does not require it; writing to the share does.</p>
+{% else %}
+  <div class="confirm-pair">
+    <form class="confirm-card" method="post" action="{{ url_for('publish.dry_run') }}">
+      <h3>Dry run</h3>
+      <p>
+        Runs every check and prints the exact plan: which folders would be created,
+        which files written, what would be removed. Writes nothing to the share and
+        takes no snapshot.
+      </p>
+      <input type="hidden" name="confirm_token" value="{{ meta.confirm_token }}">
+      <button class="act" type="submit">Dry run: change nothing</button>
+    </form>
+
+    <form class="confirm-card confirm-real" method="post" action="{{ url_for('publish.run') }}">
+      <h3>Publish for real</h3>
+      <p>
+        Snapshots the share, then writes {{ counts.creates }} new,
+        {{ counts.content }} updated and {{ counts.moves + counts.renames }} relocated
+        item{{ "" if counts.moves + counts.renames == 1 else "s" }}{% if meta.delete_count %},
+        and deletes {{ meta.delete_count }}{% endif %}.
+        This is the real thing.
+      </p>
+      <input type="hidden" name="confirm_token" value="{{ meta.confirm_token }}">
+      {% set caution = "Publish to the share" ~ (", deleting %d item(s)" % meta.delete_count
+                                                 if meta.delete_count else "") ~ ". Continue?" %}
+      <button class="act act-primary" type="submit" data-confirm="{{ caution }}">
+        Publish to the share
+      </button>
+    </form>
+  </div>
+  <p class="muted">
+    Confirming this exact diff:
+    <span class="token">{{ meta.confirm_token }}</span>.
+    Edit anything in the workspace before you confirm and the publish is refused,
+    because what you read would no longer be what would be applied.
+  </p>
+{% endif %}
+
+<p class="muted">
+  <a href="{{ url_for('publish.snapshots') }}">Snapshots and rollback</a>
+</p>
+{% endblock %}
