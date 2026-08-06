@@ -1,0 +1,183 @@
+{# Shared write forms: rename, move, delete confirm, upload, new folder.
+
+   One page template with a partial per operation, because they are the same
+   page in every respect but the middle: same card, same cancel target, same
+   inline error. Every form posts on its own with no JavaScript, and the move
+   picker is a plain radio group so it can be driven from the keyboard. #}
+{% extends "base.html" %}
+
+{% set headings = {
+  "rename": "Rename " ~ (item.name if item else ""),
+  "move": "Move " ~ (item.name if item else ""),
+  "delete": ("Restore " if item and item.status != "active" else "Delete ") ~ (item.name if item else ""),
+  "upload": "Add to " ~ (parent.name or "the workspace root"),
+} %}
+{% block title %}{{ headings.get(form, "Edit") }} - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<style>
+  .form-card { max-width: 44rem; margin-bottom: var(--gap); }
+  .form-card h2 { margin-top: 1.6rem; }
+  .form-note { color: var(--ink-soft); font-size: .9rem; margin: 0 0 1rem; }
+  .form-row { display: flex; gap: .6rem; align-items: center; }
+  .picker {
+    width: 100%; max-height: 20rem; overflow: auto;
+    border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface);
+  }
+  .picker-row {
+    display: flex; gap: .5rem; align-items: baseline; padding: .35rem .7rem;
+    border-bottom: 1px solid var(--rule-soft); cursor: pointer;
+  }
+  .picker-row:last-child { border-bottom: 0; }
+  .picker-row:hover, .picker-row:focus-within { background: var(--surface-2); }
+  .picker-row .rowpath { display: inline; }
+  input[type="file"] { font: inherit; font-size: .9rem; color: var(--ink-soft); }
+</style>
+
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ back }}">{{ parent.name or "Workspace" }}</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-here">{{ headings.get(form, "Edit") }}</span>
+</nav>
+
+<div class="card form-card">
+  <h1>{{ headings.get(form, "Edit") }}</h1>
+  {% if item %}<p class="path">{{ "/" ~ item.path }}</p>{% endif %}
+  {% if error %}<p class="flash flash-error">{{ error }}</p>{% endif %}
+  {% if suggestion %}
+    <p class="form-note">A name that would be accepted: <code>{{ suggestion }}</code></p>
+  {% endif %}
+
+  {% if form == "rename" %}
+    {{ rename_form() }}
+  {% elif form == "move" %}
+    {{ move_form() }}
+  {% elif form == "delete" %}
+    {{ delete_form() }}
+  {% elif form == "upload" %}
+    {{ upload_form() }}
+    <h2>New folder</h2>
+    {{ folder_form() }}
+  {% endif %}
+</div>
+{% endblock %}
+
+
+{% macro cancel() -%}
+  <a class="act" href="{{ back }}">Cancel</a>
+{%- endmacro %}
+
+
+{% macro rename_form() %}
+  <form method="post" action="{{ url_for('items.rename', item_id=item.id) }}" class="stack">
+    <label class="field">
+      <span class="label">New name</span>
+      <input type="text" name="name" value="{{ name }}" required autofocus
+             autocomplete="off" maxlength="255" spellcheck="false">
+    </label>
+    <div class="form-row">
+      <button class="act act-primary" type="submit">Rename</button>
+      {{ cancel() }}
+    </div>
+  </form>
+{% endmacro %}
+
+
+{% macro move_form() %}
+  <p class="form-note">
+    Only folders this item can legally move into are listed: not itself, and
+    nothing already inside it.
+  </p>
+
+  <form class="toolbar" method="get" action="{{ url_for('items.move', item_id=item.id) }}">
+    <label class="field">
+      <span class="label">Find a folder</span>
+      <input type="search" name="q" value="{{ query }}" placeholder="Name or path"
+             autocomplete="off">
+    </label>
+    <button class="act" type="submit">Search</button>
+    {% if query %}
+      <a class="act" href="{{ url_for('items.move', item_id=item.id) }}">Clear</a>
+    {% endif %}
+  </form>
+
+  <form method="post" action="{{ url_for('items.move', item_id=item.id) }}" class="stack">
+    <div class="picker">
+      {% for option in options %}
+        <label class="picker-row">
+          <input type="radio" name="parent_id" value="{{ option.id }}" required
+                 {{ "checked" if loop.first }}>
+          <span class="name">{{ option.name or "Workspace root" }}</span>
+          <span class="rowpath">{{ "/" ~ option.path if option.path else "/" }}</span>
+        </label>
+      {% else %}
+        <p class="empty">No folder matches that search.</p>
+      {% endfor %}
+    </div>
+    <div class="form-row">
+      <button class="act act-primary" type="submit" {{ "disabled" if not options }}>Move here</button>
+      {{ cancel() }}
+    </div>
+  </form>
+{% endmacro %}
+
+
+{% macro delete_form() %}
+  {% if item.status != "active" %}
+    <p class="form-note">
+      This item is deleted. Restoring brings back its latest content, and
+      everything that went with it in the same delete.
+    </p>
+    <form method="post" action="{{ url_for('items.restore', item_id=item.id) }}" class="form-row">
+      <button class="act act-primary" type="submit">Restore</button>
+      {{ cancel() }}
+    </form>
+  {% else %}
+    <p class="form-note">
+      {% if item.is_dir %}
+        This folder and the <strong>{{ child_count }}</strong>
+        item{{ "" if child_count == 1 else "s" }} inside it leave the workspace.
+      {% else %}
+        This file leaves the workspace.
+      {% endif %}
+      The delete is soft: history and content are kept, and it can be restored
+      from this folder with &ldquo;Show deleted&rdquo; ticked.
+    </p>
+    <form method="post" action="{{ url_for('items.delete', item_id=item.id) }}" class="form-row">
+      <button class="act act-danger" type="submit"
+              data-confirm="Delete {{ item.name }}?">Delete</button>
+      {{ cancel() }}
+    </form>
+  {% endif %}
+{% endmacro %}
+
+
+{% macro upload_form() %}
+  <form method="post" enctype="multipart/form-data" class="stack"
+        action="{{ url_for('upload.upload', parent_id=parent.id) }}">
+    <label class="field">
+      <span class="label">Files</span>
+      <input type="file" name="files" multiple required autofocus>
+    </label>
+    <p class="form-note">
+      Names are kept exactly as they are, Arabic included. A name Windows
+      cannot store is refused rather than quietly rewritten.
+    </p>
+    <div class="form-row">
+      <button class="act act-primary" type="submit">Upload</button>
+      {{ cancel() }}
+    </div>
+  </form>
+{% endmacro %}
+
+
+{% macro folder_form() %}
+  <form method="post" action="{{ url_for('upload.new_folder', parent_id=parent.id) }}" class="stack">
+    <label class="field">
+      <span class="label">Folder name</span>
+      <input type="text" name="name" value="{{ folder_name }}" required
+             autocomplete="off" maxlength="255" spellcheck="false">
+    </label>
+    <button class="act" type="submit">Create folder</button>
+  </form>
+{% endmacro %}
