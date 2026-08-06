@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Settings - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<style>
+  /* Number inputs are not styled globally; nothing else in the system uses one. */
+  input[type="number"] {
+    font: inherit; padding: .45rem .6rem; width: 7rem;
+    border: 1px solid var(--rule); border-radius: var(--radius);
+    background: var(--surface); color: var(--ink);
+  }
+  .settings-form { margin-bottom: var(--gap); }
+</style>
+
+<div class="page-head">
+  <h1>Settings</h1>
+  <p class="lede">Where the share is, how often it is read, and whether permissions can be written back.</p>
+</div>
+
+<h2>Workspace and share</h2>
+<table class="table">
+  <tbody>
+    <tr><th scope="row">Share path</th><td><span class="path">{{ cfg.share_path or "not configured" }}</span></td></tr>
+    <tr><th scope="row">Backend</th><td>{{ backend }}</td></tr>
+    <tr><th scope="row">Data root</th><td><span class="path">{{ cfg.root }}</span></td></tr>
+    <tr><th scope="row">Workspace</th><td><span class="path">{{ cfg.workspace }}</span></td></tr>
+    <tr>
+      <th scope="row">Imported</th>
+      <td>
+        {% if imported %}
+          <span class="tag">yes</span>
+          {{ counts.files }} files, {{ counts.folders }} folders,
+          {{ counts.deleted }} soft-deleted
+        {% else %}
+          <span class="tag">no</span>
+          <span class="muted">Run the import before anything else will make sense.</span>
+        {% endif %}
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Rights probe</h2>
+<table class="table">
+  <tbody>
+    <tr>
+      <th scope="row">Result</th>
+      <td>
+        {% if probe.ok is none %}
+          <span class="tag">never run</span>
+        {% elif probe.ok %}
+          <span class="tag">passed</span>
+        {% else %}
+          <span class="tag">failed</span>
+          Publish will skip permission reapplication until this is resolved with IT.
+        {% endif %}
+      </td>
+    </tr>
+    <tr><th scope="row">Checked</th>
+        <td>{% if probe.checked_at %}<time datetime="{{ probe.checked_at }}">{{ probe.checked_at|timestamp }}</time>
+            {% else %}<span class="muted">never</span>{% endif %}</td></tr>
+    <tr><th scope="row">Detail</th><td><span class="path">{{ probe.detail or "none" }}</span></td></tr>
+  </tbody>
+</table>
+{% if logged_in %}
+  <form class="toolbar settings-form" method="post" action="{{ url_for('settings.probe') }}">
+    <button class="act act-primary" type="submit">Re-run the rights probe</button>
+    <span class="muted">Writes a scrap file to the share, sets a descriptor on it, deletes it.</span>
+  </form>
+{% endif %}
+
+<h2>Sync schedule</h2>
+{% if logged_in %}
+  <form class="toolbar settings-form" method="post" action="{{ url_for('settings.schedule') }}">
+    <label class="field">
+      <span class="label">Interval (minutes)</span>
+      <input type="number" name="interval" min="1" max="1440" value="{{ cfg.sync_interval_minutes }}">
+    </label>
+    <label class="check">
+      <input type="checkbox" name="enabled" value="1" {{ "checked" if cfg.sync_enabled }}>
+      Run sync on a schedule
+    </label>
+    <button class="act act-primary" type="submit">Save schedule</button>
+  </form>
+{% else %}
+  <p class="muted">
+    Every {{ cfg.sync_interval_minutes }} minutes,
+    {{ "enabled" if cfg.sync_enabled else "disabled" }}.
+  </p>
+{% endif %}
+
+<h2>Snapshots</h2>
+{% if snapshots.note %}
+  <p class="muted">{{ snapshots.note }}</p>
+{% else %}
+  <table class="table">
+    <thead>
+      <tr><th scope="col">Published</th><th scope="col">Snapshot</th></tr>
+    </thead>
+    <tbody>
+      {% for row in snapshots.rows %}
+        <tr>
+          <td><time datetime="{{ row.published_at }}">{{ row.published_at|timestamp }}</time></td>
+          <td><span class="path">{{ row.snapshot_path }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td class="empty" colspan="2">Nothing has been published yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endif %}
+
+{% if logged_in %}
+  <h2>Admin password</h2>
+  <form class="card stack settings-form" method="post" action="{{ url_for('settings.password') }}">
+    <label class="field">
+      <span class="label">Current password</span>
+      <input type="password" name="current" autocomplete="current-password" required>
+    </label>
+    <label class="field">
+      <span class="label">New password</span>
+      <input type="password" name="password" autocomplete="new-password" required>
+    </label>
+    <label class="field">
+      <span class="label">Confirm new password</span>
+      <input type="password" name="confirm" autocomplete="new-password" required>
+    </label>
+    <button class="act act-primary" type="submit">Change password</button>
+    <p class="muted">There is one password and no accounts. Changing it signs every browser out.</p>
+  </form>
+{% endif %}
+{% endblock %}
