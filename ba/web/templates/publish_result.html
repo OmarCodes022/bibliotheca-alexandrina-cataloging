@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% set counts = (result or {}).get("counts") or {} %}
+{% set acls = (result or {}).get("acls") or {} %}
+{% set plan = (result or {}).get("plan") or {} %}
+{% set warnings = (result or {}).get("warnings") or [] %}
+{% block title %}
+  {{ "Publish refused" if refused else ("Dry run" if dry_run else "Published") }} - Cataloging Workspace
+{% endblock %}
+
+{% block content %}
+<style>
+  /* Scoped to the result screens: a list of paths is not a data table, and
+     nothing else in the system prints one. */
+  .paths { font-family: var(--mono); font-size: .78rem; color: var(--ink-soft);
+           list-style: none; margin: .2rem 0 1rem; padding: 0; }
+  .paths li { padding: .12rem 0; border-bottom: 1px solid var(--rule-soft); }
+  .paths li:last-child { border-bottom: 0; }
+  .outcome {
+    background: var(--surface); border: 1px solid var(--rule); border-left-width: 4px;
+    border-radius: var(--radius); padding: .9rem 1.1rem; margin: 0 0 var(--gap);
+  }
+  .outcome h2 { margin-bottom: .3rem; }
+  .outcome p { margin: 0 0 .4rem; color: var(--ink-soft); font-size: .92rem; }
+  .outcome-ok { border-left-color: var(--ok-ink); }
+  .outcome-dry { border-left-color: var(--accent-sub); }
+  .outcome-bad { border-left-color: var(--danger); }
+  .warn-block {
+    border: 1px solid var(--warn-ink); background: var(--warn-bg); color: var(--warn-ink);
+    border-radius: var(--radius); padding: .9rem 1.1rem; margin: 0 0 var(--gap);
+  }
+  .warn-block h3 { font-family: var(--sans); font-size: .95rem; margin: 0 0 .4rem; color: inherit; }
+  .warn-block li { font-size: .88rem; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); align-items: start; }
+  @media (max-width: 820px) { .cols { grid-template-columns: 1fr; } }
+</style>
+
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('publish.index') }}">Publish</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-here">
+    {% if refused %}Refused{% elif record %}Publish {{ record.id }}{% elif dry_run %}Dry run{% else %}Result{% endif %}
+  </span>
+</nav>
+
+{% if refused %}
+  <div class="outcome outcome-bad">
+    <h2>Nothing was published</h2>
+    <p>{{ refused }}</p>
+    <p>
+      The share is exactly as it was. Reload the review screen, read the diff as it
+      stands now, and confirm from there.
+    </p>
+    <a class="act act-primary" href="{{ url_for('publish.index') }}">Back to the review screen</a>
+  </div>
+
+{% elif record and not result %}
+  <div class="outcome outcome-bad">
+    <h2>Publish {{ record.id }} did not finish</h2>
+    <p>
+      A snapshot was taken and recorded, but no result was ever stored against it.
+      The snapshot is still restorable.
+    </p>
+    <p class="path">{{ record.snapshot_path }}</p>
+  </div>
+
+{% elif dry_run %}
+  <div class="outcome outcome-dry">
+    <h2>Dry run: nothing was written</h2>
+    <p>
+      This was a dry run. The share was not touched, no snapshot was taken and no
+      publish was recorded. Everything below is what a real publish would do.
+    </p>
+    <p>The confirm token still describes this workspace, so it is still good to publish with.</p>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>Folders it would create</h2>
+      <ul class="paths">
+        {% for rel in plan.create_dirs %}<li>{{ rel }}</li>{% else %}<li class="muted">None.</li>{% endfor %}
+      </ul>
+      <h2>Files it would write</h2>
+      <ul class="paths">
+        {% for w in plan.write_files %}<li>{{ w.path }} <span class="tag">{{ w.kind }}</span></li>
+        {% else %}<li class="muted">None.</li>{% endfor %}
+      </ul>
+    </div>
+    <div>
+      <h2>Moves it would apply</h2>
+      <ul class="paths">
+        {% for m in plan.moves %}<li>{{ m.from }} &rarr; {{ m.to }}</li>{% else %}<li class="muted">None.</li>{% endfor %}
+      </ul>
+      <h2>Paths it would remove</h2>
+      <ul class="paths">
+        {% for p in plan.prune %}<li>{{ p.path }} <span class="tag">{{ p.reason }}</span></li>
+        {% else %}<li class="muted">None.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+
+{% else %}
+  <div class="outcome outcome-ok">
+    <h2>Published{% if result.publish_id %} as publish {{ result.publish_id }}{% endif %}</h2>
+    <p>{{ result.summary }}</p>
+    <p>
+      {% if result.published_at %}
+        <time datetime="{{ result.published_at }}">{{ result.published_at|timestamp }}</time>
+      {% endif %}
+      {% if result.author %}by {{ result.author }}{% endif %}
+      &middot; the workspace and the share now agree on {{ result.rebased }} item{{ "" if result.rebased == 1 else "s" }}.
+    </p>
+  </div>
+{% endif %}
+
+{% if warnings %}
+  <div class="warn-block" role="alert">
+    <h3>{{ warnings|length }} warning{{ "" if warnings|length == 1 else "s" }}</h3>
+    <ul>
+      {% for w in warnings %}<li>{{ w }}</li>{% endfor %}
+    </ul>
+  </div>
+{% endif %}
+
+{% if result and not dry_run %}
+  <table class="table">
+    <tbody>
+      <tr><th scope="row">Created</th><td><span class="path">{{ result.created_dirs|join(", ") or "nothing" }}</span></td></tr>
+      <tr><th scope="row">Written</th><td><span class="path">{{ result.written|join(", ") or "nothing" }}</span></td></tr>
+      <tr>
+        <th scope="row">Moved</th>
+        <td><span class="path">
+          {% for m in result.moved %}{{ m.from }} &rarr; {{ m.to }}{{ "; " if not loop.last }}{% else %}nothing{% endfor %}
+        </span></td>
+      </tr>
+      <tr><th scope="row">Removed</th><td><span class="path">{{ result.removed|join(", ") or "nothing" }}</span></td></tr>
+      {% if result.kept %}
+        <tr>
+          <th scope="row">Kept</th>
+          <td>
+            {% for k in result.kept %}
+              <span class="path">{{ k.path }}</span> <span class="muted">{{ k.why }}</span><br>
+            {% endfor %}
+          </td>
+        </tr>
+      {% endif %}
+      <tr>
+        <th scope="row">Permissions</th>
+        <td>
+          {% if acls.skipped %}
+            <span class="tag">skipped</span>
+            Not reapplied: {{ acls.reason }}. Every published item inherits from where it landed.
+          {% else %}
+            {{ acls.applied|length }} descriptor{{ "" if acls.applied|length == 1 else "s" }} reapplied,
+            {{ acls.failed|length }} failed.
+          {% endif %}
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Links</th>
+        <td>
+          {% if result.links and result.links.available %}
+            {{ result.links.rewritten|length }} document{{ "" if result.links.rewritten|length == 1 else "s" }} rewritten,
+            {{ result.links.nav_pages|length }} nav page{{ "" if result.links.nav_pages|length == 1 else "s" }} rendered.
+            <span class="path">{{ (result.links.rewritten + result.links.nav_pages)|join(", ") }}</span>
+          {% else %}
+            <span class="muted">Link rewriting was unavailable for this publish.</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% if result.snapshot %}
+        <tr>
+          <th scope="row">Snapshot</th>
+          <td>
+            <span class="path">{{ result.snapshot.path }}</span>
+            <span class="muted">{{ result.snapshot.files }} files, {{ result.snapshot.dirs }} folders,
+              {{ result.snapshot.acl_entries }} descriptors, taken before anything moved.</span>
+          </td>
+        </tr>
+      {% endif %}
+      {% if counts %}
+        <tr>
+          <th scope="row">Approved diff</th>
+          <td>
+            {{ counts.creates }} created, {{ counts.moves }} moved, {{ counts.renames }} renamed,
+            {{ counts.content }} updated, {{ counts.deletes }} deleted
+            <span class="rowpath">{{ result.confirm_token }}</span>
+          </td>
+        </tr>
+      {% endif %}
+    </tbody>
+  </table>
+{% endif %}
+
+<p class="muted">
+  <a href="{{ url_for('publish.index') }}">Review screen</a>
+  &middot;
+  <a href="{{ url_for('publish.snapshots') }}">Snapshots and rollback</a>
+</p>
+{% endblock %}

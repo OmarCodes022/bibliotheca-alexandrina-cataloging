@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Snapshots - Cataloging Workspace{% endblock %}
+
+{% block content %}
+<style>
+  /* Scoped here: the rollback command is the only place in the UI that prints
+     something to be typed elsewhere, so it is styled to look like text and not
+     like a control. */
+  .command {
+    display: inline-block; font-family: var(--mono); font-size: .78rem;
+    background: var(--surface-2); color: var(--ink); border: 1px solid var(--rule);
+    border-radius: var(--radius); padding: .2rem .45rem; user-select: all;
+  }
+  .why { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius);
+         padding: .9rem 1.1rem; margin: 0 0 var(--gap); color: var(--ink-soft); font-size: .9rem; }
+  .why p { margin: 0 0 .5rem; }
+  .why p:last-child { margin: 0; }
+</style>
+
+<nav class="crumbs" aria-label="Breadcrumb">
+  <a href="{{ url_for('publish.index') }}">Publish</a>
+  <span class="crumb-sep" aria-hidden="true">/</span>
+  <span class="crumb-here">Snapshots</span>
+</nav>
+
+<div class="page-head">
+  <h1>Snapshots</h1>
+  <p class="lede">
+    Every publish copies the whole share aside, descriptors included, before it
+    writes anything. Each row below is one of those copies.
+  </p>
+</div>
+
+<div class="why">
+  <p>
+    <strong>Rollback is not a button, and will not become one.</strong> Restoring a
+    snapshot overwrites the live departmental share wholesale with an older state,
+    discarding everything colleagues have done since. That is a break-glass
+    operation (SPEC line 166), so it is done from a terminal on the host, by
+    someone who has read this list.
+  </p>
+  <p>
+    Copy the command from the row you want and run it on the host. It asks for
+    confirmation again before it touches anything, and afterwards the next sync
+    will show you exactly what the rollback undid.
+  </p>
+</div>
+
+<table class="table">
+  <thead>
+    <tr>
+      <th scope="col">Publish</th>
+      <th scope="col">Taken</th>
+      <th scope="col">Snapshot on disk</th>
+      <th scope="col">To roll back to it</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+      <tr>
+        <td>
+          <a class="name" href="{{ url_for('publish.record', publish_id=row.id) }}">Publish {{ row.id }}</a>
+          {% if row.ok %}<span class="tag">ok</span>{% else %}<span class="tag">unfinished</span>{% endif %}
+          {% if row.result and row.result.summary %}
+            <span class="rowpath">{{ row.result.summary }}</span>
+          {% endif %}
+        </td>
+        <td><time datetime="{{ row.published_at }}">{{ row.published_at|timestamp }}</time>
+            <span class="muted">{{ row.published_at|timeago }}</span></td>
+        <td>
+          <span class="path">{{ row.snapshot_path }}</span>
+          {% if not row.exists %}<span class="tag">missing from disk</span>{% endif %}
+        </td>
+        <td>
+          {% if row.exists %}
+            <code class="command">{{ row.command }}</code>
+          {% else %}
+            <span class="muted">The copy is gone, so there is nothing to restore.</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td class="empty" colspan="4">Nothing has been published yet, so there are no snapshots.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}
