@@ -1,6 +1,6 @@
-<h1 align="center">BA Cataloging Workspace</h1>
+<h1 align="center">Bibliotheca Alexandrina Cataloging Workspace</h1>
 
-<p align="center"><b>Git-style safety for a library department that lives on a shared Windows drive.</b><br>
+<p align="center"><b>Git-style safety for the cataloging department of the Bibliotheca Alexandrina, which lives on a shared Windows drive.</b><br>
 Every file keeps its identity, its permissions and its history. Nothing reaches the share without a reviewed, reversible publish.</p>
 
 <p align="center">
@@ -15,7 +15,7 @@ Every file keeps its identity, its permissions and its history. Nothing reaches 
   <img src="docs/screenshots/publish-review.png" alt="The publish review page: a rename, a move and a new file, one modified document and one link rewrite, with deletions shown loudest" width="900">
 </p>
 
-I built this for my mother's team, the cataloging department of a large library, where colleagues
+I built this for my mother's team, the cataloging department of the Bibliotheca Alexandrina (the Library of Alexandria, Egypt), where colleagues
 edit the same network share every day and one wrong drag-and-drop can silently lose a folder, its
 permissions or its history.
 
