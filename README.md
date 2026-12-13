@@ -1,14 +1,23 @@
-# BA Cataloging Workspace & Publish System
+<h1 align="center">BA Cataloging Workspace</h1>
 
-**Git-style safety for a library department that lives on a shared Windows drive.**
+<p align="center"><b>Git-style safety for a library department that lives on a shared Windows drive.</b><br>
+Every file keeps its identity, its permissions and its history. Nothing reaches the share without a reviewed, reversible publish.</p>
 
-I built this for my mother's team: the cataloging department of a large
-library, where colleagues edit the same network share every day and one
-wrong drag-and-drop can silently lose a folder, its permissions or its history.
+<p align="center">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue.svg">
+  <img alt="Flask and waitress" src="https://img.shields.io/badge/web-Flask%20%2B%20waitress-black.svg">
+  <img alt="SQLite" src="https://img.shields.io/badge/storage-SQLite-0f80cc.svg">
+  <img alt="Windows share" src="https://img.shields.io/badge/target-Windows%20share-0078d4.svg">
+  <img alt="MCP server" src="https://img.shields.io/badge/AI-MCP%20server-7c3aed.svg">
+</p>
 
-This tool gives them an editable staging copy of that share where every item
-keeps a permanent identity, its permissions and its full version history, and
-changes only reach the real share through a reviewed, reversible publish step.
+<p align="center">
+  <img src="docs/screenshots/publish-review.png" alt="The publish review page: a rename, a move and a new file, one modified document and one link rewrite, with deletions shown loudest" width="900">
+</p>
+
+I built this for my mother's team, the cataloging department of a large library, where colleagues
+edit the same network share every day and one wrong drag-and-drop can silently lose a folder, its
+permissions or its history.
 
 ## Highlights
 
@@ -18,129 +27,43 @@ changes only reach the real share through a reviewed, reversible publish step.
 - **Two-way sync** that re-identifies colleagues' direct edits on the share, including moves, and surfaces conflicts.
 - **Reviewed, reversible publishing**: nothing touches the live share until a human approves, and every publish can be undone.
 - **Link tracking inside documents**: links in Word, Excel and PDF files follow the items they point to.
-- **MCP server** so an AI assistant can read the tree, items, history and conflicts.
-- Runs on a single Windows PC: Python, Flask and waitress, no database server.
+- **MCP server** so an AI assistant can read the tree, items, history and conflicts, with no way to publish.
+- **One Windows PC** runs it all: Python, Flask and waitress, no database server.
 
-See `SPEC.md` for the full design. The rest of this file covers running it.
+## A look around
 
-## The one rule
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/sync.png" alt="Sync result: one file pulled, one folder added and one file moved on the share by a colleague, no conflicts"><br><sub><b>Sync catches colleagues' edits.</b> A file edited and another moved directly on the share are pulled in and re-identified.</sub></td>
+    <td width="50%"><img src="docs/screenshots/publish-link-rewrites.png" alt="Publish review, link rewrites: three links in the manual rewritten to their new paths, then the dry run and publish buttons"><br><sub><b>Links follow the files.</b> The manual's link to a file a colleague moved is rewritten to its new path at publish.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/version-history.png" alt="Version history of the cataloging manual: import, two replacements and three link edits, each with download and restore"><br><sub><b>Full version history.</b> Every change appends a version; a restore is itself a new version.</sub></td>
+    <td width="50%"><img src="docs/screenshots/link-editor.png" alt="Link editor listing three hyperlinks in a Word document, each pointing to a workspace item by id"><br><sub><b>Link editor.</b> Hyperlinks inside Word files point at items by id, so they survive later moves.</sub></td>
+  </tr>
+</table>
 
-**Never edit the workspace folder in Explorer.**
+<sub>Screenshots are from a real run on Linux with the POSIX backend and a small sample share of generic cataloging files.</sub>
 
-Every item carries a permanent integer ID, and its ACL record, version history,
-inbound links and sync base are keyed by that ID. An out-of-band write to the
-workspace orphans all of it. Put the workspace somewhere non-obvious
-(`C:\ba-workspace\`) and treat it as off-limits.
-
-Editing the *share* directly is fine and expected. Colleagues do it, and sync
-re-identifies their changes, including moves.
-
-## Install
+## Quickstart
 
 On the administrator's Windows PC, with Python 3.10 or newer:
 
 ```
-python -m venv .venv
-.venv\Scripts\pip install -e .
+python -m venv .venv && .venv\Scripts\pip install -e .
+.venv\Scripts\ba init --root C:\ba-workspace --share "\\fileserver\Departments\Cataloging\..."
+.venv\Scripts\ba import && .venv\Scripts\ba serve --host 0.0.0.0 --port 8080
 ```
 
-## First run
+> **The one rule: never edit the workspace folder in Explorer.** Editing the share directly is fine; sync picks it up.
+> Why, and what `init` and `import` do: [Setup and first run](docs/setup.md).
 
-```
-.venv\Scripts\ba init --root C:\ba-workspace ^
-    --share "\\fileserver\Departments\Cataloging\..."
-.venv\Scripts\ba import
-.venv\Scripts\ba serve --host 0.0.0.0 --port 8080
-```
+## Learn more
 
-`ba init` prompts for the admin password. `ba import` copies the share, hashes
-every file, captures security descriptors, and runs the rights probe.
-
-### The rights probe
-
-Import ends by creating a scrap file on the share, writing a security
-descriptor onto it, and deleting it. If that fails, the system records it and
-shows a permanent banner: **publish will skip ACL reapplication until IT grants
-the account the right to write descriptors.** Import and everything else still
-work. Check it any time with `ba probe` or on the Settings page.
-
-## Day to day
-
-| Command | What it does |
-|---|---|
-| `ba serve` | Runs the web UI under waitress. Sync runs on a schedule in-process. |
-| `ba status` | Share path, item counts, last sync, probe status, open conflicts. |
-| `ba sync --once` | One reconciliation pass now. Never writes to the share. |
-| `ba probe` | Re-run the rights probe. |
-| `ba prune --days N` | Drop blobs no version newer than N days references. |
-
-Publishing is deliberately **not** a command you can automate. It happens from
-the web UI, after a diff review, with an explicit confirmation.
-
-## The three stores
-
-- **Share** the live network folder. The system reads it and, only at publish,
-  writes to it.
-- **Workspace** a full local copy. All web and MCP edits land here. Colleagues
-  never see it until publish.
-- **Database** SQLite at `<root>\ba.db`. Item identity, ACLs, versions, links,
-  sync base, config. The database is the memory; the workspace folder is just
-  its current materialization.
-
-## Layout of the data root
-
-```
-C:\ba-workspace\
-  ba.db              sqlite database
-  config.json        share path, schedule, tokens
-  workspace\         the editable copy (do not touch in Explorer)
-  blobstore\         content-addressed file contents, deduplicated
-  snapshots\         dated pre-publish backups of the share
-```
-
-## Publish
-
-Publish always runs a fresh sync first and refuses while any conflict is open.
-It then shows four sections for review: structure changes (deletes loudest),
-content changes with version provenance, permissions to be reapplied, and link
-rewrites. On confirmation it snapshots the share, applies changes (creates,
-copies, moves, then deletes last), reapplies explicit ACLs, rewrites links in
-the published documents, and rebases the sync state.
-
-### Rollback
-
-Break-glass only, not a button:
-
-```
-.venv\Scripts\ba rollback --publish-id 12 --confirm
-```
-
-This mirrors a snapshot back over the share and restores its saved descriptors.
-
-## Conflicts
-
-When a file changed on both sides since the last sync, the system records a
-conflict and **freezes that one item**. Everything else keeps syncing. The
-administrator picks a side in the UI with both versions viewable. The losing
-version stays in history either way and can be restored later.
-
-Office files are pick-a-side, never merged.
-
-## MCP
-
-An MCP server runs in the same process, streamable HTTP, bearer token from
-`config.json`. It exposes reads and workspace writes only.
-
-There is no publish tool, no conflict-resolution tool, and no share write of
-any kind. That is enforced by those tools not existing, not by instruction.
-
-## Development
-
-Tests run on any platform. Windows specifics (robocopy, icacls) sit behind
-`ba/platform/`, and `PosixBackend` stands in for them with real SDDL strings in
-a sidecar file, so import, sync, publish and ACL reapplication are all exercised
-for real off Windows.
-
-```
-.venv/bin/python -m pytest -q
-```
+| | |
+| --- | --- |
+| [Setup and first run](docs/setup.md) | install, first import, the rights probe, the one rule |
+| [Commands and publishing](docs/commands.md) | `ba status`, `sync`, `probe`, `prune`, how publish runs, rollback, conflicts |
+| [Architecture](docs/architecture.md) | the three stores, data root layout, MCP server, development and running off Windows |
+| [Windows validation](docs/WINDOWS-VALIDATION.md) | runbook to validate robocopy and icacls on the real host |
+| [SPEC.md](SPEC.md) | the full design |
