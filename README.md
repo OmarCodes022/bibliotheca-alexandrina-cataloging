@@ -1,10 +1,27 @@
 # BA Cataloging Workspace & Publish System
 
-An editable staging copy of the Cataloging department's network share, with
-identity, permissions and version history tracked per item, published back to
-the share through a reviewed, reversible pipeline.
+**Git-style safety for a library department that lives on a shared Windows drive.**
 
-See `SPEC.md` for the design. This file covers running it.
+I built this for my mother's team: the cataloging department of a large
+library, where colleagues edit the same network share every day and one
+wrong drag-and-drop can silently lose a folder, its permissions or its history.
+
+This tool gives them an editable staging copy of that share where every item
+keeps a permanent identity, its permissions and its full version history, and
+changes only reach the real share through a reviewed, reversible publish step.
+
+## Highlights
+
+- **Permanent identity per item**: files keep their ID, history and links across renames and moves.
+- **Version history and rollback** for every document, browsable from a web UI.
+- **Permissions preserved**: Windows security descriptors are captured on import and reapplied on publish.
+- **Two-way sync** that re-identifies colleagues' direct edits on the share, including moves, and surfaces conflicts.
+- **Reviewed, reversible publishing**: nothing touches the live share until a human approves, and every publish can be undone.
+- **Link tracking inside documents**: links in Word, Excel and PDF files follow the items they point to.
+- **MCP server** so an AI assistant can read the tree, items, history and conflicts.
+- Runs on a single Windows PC: Python, Flask and waitress, no database server.
+
+See `SPEC.md` for the full design. The rest of this file covers running it.
 
 ## The one rule
 
